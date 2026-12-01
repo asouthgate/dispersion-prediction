@@ -62,10 +62,17 @@ export function createRoostFinderExecutor(): Executor {
       for (const w of raw.warnings) ctx.onLog?.('warning', w);
       ctx.onLog?.('info', `Predicted roost (BNG): ${raw.x.toFixed(1)}, ${raw.y.toFixed(1)}  loss=${raw.loss.toExponential(4)}`);
 
-      const data = base64ToFloat32(raw.surface_base64);
+      const southFirst = base64ToFloat32(raw.surface_base64);
       const expected = raw.grid_size * raw.grid_size;
-      if (data.length !== expected) {
-        throw new Error(`Roost surface size mismatch: ${data.length} != ${expected}`);
+      if (southFirst.length !== expected) {
+        throw new Error(`Roost surface size mismatch: ${southFirst.length} != ${expected}`);
+      }
+
+      // The map and GeoTIFF both expect the northernmost row first.
+      const data = new Float32Array(expected);
+      for (let northRow = 0; northRow < raw.grid_size; northRow++) {
+        const sourceOffset = (raw.grid_size - 1 - northRow) * raw.grid_size;
+        data.set(southFirst.subarray(sourceOffset, sourceOffset + raw.grid_size), northRow * raw.grid_size);
       }
 
       const grid = {

@@ -1,0 +1,23 @@
+# Nothing in these directories is baked into any image; excluding them keeps
+# the docker build context small (was tens of GB locally) and makes layer
+# caching behave.
+/.git
+/data
+/z_roost
+/.opencode
+/.tunnel.sh
+
+# Node / Rust build artifacts, rebuilt inside the images.
+frontend/node_modules
+frontend/dist
+frontend/tsconfig.tsbuildinfo
+frontend/gsbio-engine/node_modules
+frontend/gsbio-engine/dist
+frontend/mini-connectivity/target
+frontend/mini-connectivity/pkg
+frontend/mini-connectivity/example/node_modules
+
+# Python
+__pycache__
+*.pyc
+.env

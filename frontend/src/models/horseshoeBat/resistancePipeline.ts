@@ -4,6 +4,7 @@ import { plotRaster, encodeGeoTiff, type RasterPlotSpec } from '@gsbio/engine';
 import { runPipelineBrowser, rasterizeGeojson, type ResistanceParams, type ResistanceResult } from '../../wasm/resistanceCompute';
 import { fetchRaster } from '../../wasm/geotiffFetch';
 import { fetchWithAuth } from '../../auth';
+import type { RasterGrid, VectorFeatureCollection } from 'mini-connectivity';
 
 export type LogFn = (level: 'info' | 'warning' | 'error', message: string) => void;
 export type ProgressFn = (fraction: number, label: string) => void;
@@ -75,18 +76,56 @@ function featuresToGeojsonCollection(features: DataFeature[], layer: string): st
   const geojsonFeatures = features.map(f => {
     const gj = (f.geojson ?? {}) as { geometry?: { type: string; coordinates: unknown } | undefined };
     const props: Record<string, unknown> = { layer, ...((f.data as Record<string, unknown>) ?? {}) };
-    if (layer === 'buildings' && typeof props.height === 'number') {
-      props.resistanceValue = props.height;
-    }
-    if (layer === 'generic_resistance' && typeof props.resistanceValue === 'number') {
-      props.resistanceValue = props.resistanceValue;
-    }
     const projectedGeom = gj?.geometry
       ? { type: gj.geometry.type, coordinates: projectCoordsToBng(gj.geometry.coordinates) }
       : null;
     return { type: 'Feature', geometry: projectedGeom, properties: props };
   });
   return JSON.stringify({ type: 'FeatureCollection', features: geojsonFeatures });
+}
+
+type ResistanceVectorLayer = 'roads' | 'rivers' | 'buildings' | 'generic_resistance';
+
+function prepareVectorFeatures(geojson: string, layer: ResistanceVectorLayer): VectorFeatureCollection {
+  const collection: GeoJSON.FeatureCollection = JSON.parse(geojson);
+  return {
+    type: 'FeatureCollection',
+    features: collection.features.map(({ geometry, properties }) => {
+      if (!geometry || !('coordinates' in geometry) ||
+          !['Polygon', 'MultiPolygon', 'LineString', 'MultiLineString'].includes(geometry.type)) {
+        throw new Error(`Unsupported geometry for ${layer}: ${geometry?.type ?? 'missing'}`);
+      }
+      const attributes = properties ?? {};
+      let value = 1;
+      if (layer === 'buildings') {
+        value = attributes.height ?? attributes.value;
+        if (!Number.isFinite(value) || value <= 0) {
+          throw new Error('Building feature requires a finite positive properties.value height.');
+        }
+      } else if (layer === 'generic_resistance') {
+        value = attributes.resistanceValue ?? attributes.value ?? 100;
+      }
+      return {
+        type: 'Feature',
+        properties: { ...attributes, value },
+        geometry: geometry as VectorFeatureCollection['features'][number]['geometry'],
+      };
+    }),
+  };
+}
+
+async function rasterizeBuildings(
+  features: VectorFeatureCollection, grid: RasterGrid, dtm: Float32Array, dsm: Float32Array,
+): Promise<Float32Array> {
+  const measured = features.features.filter(feature => feature.properties.useSurfaceHeight === true);
+  const explicit = features.features.filter(feature => feature.properties.useSurfaceHeight !== true);
+  const heights = await rasterizeGeojson({ ...features, features: explicit }, grid);
+  if (measured.length === 0) return heights;
+  const footprint = await rasterizeGeojson({ ...features, features: measured }, grid);
+  for (let i = 0; i < heights.length; i++) {
+    if (footprint[i] > 0 && heights[i] === 0) heights[i] = Math.max(0, dsm[i] - dtm[i]);
+  }
+  return heights;
 }
 
 export function extractLampCoords(features: DataFeature[], extent: Extent): Float32Array | null {
@@ -267,7 +306,7 @@ export async function ingestResistanceData(
     }
     if (!RESISTANCE_CATEGORIES.has(f.category)) continue;
     const cat = f.category.toLowerCase();
-    const mapped = cat === 'genericresistance' ? 'generic_resistance' : cat === 'building' ? 'buildings' : cat;
+    const mapped = cat === 'genericresistance' ? 'generic_resistance' : `${cat}s`;
     if (!drawnByLayer[mapped]) drawnByLayer[mapped] = [];
     drawnByLayer[mapped].push(f);
   }
@@ -277,44 +316,21 @@ export async function ingestResistanceData(
     geojsonLayers[name] = mergeGeojson(geojsonLayers[name] ?? '', drawnGj);
   }
 
-  const emptyGeojson = JSON.stringify({ type: 'FeatureCollection', features: [] });
-  const zeroRaster = new Float32Array(size);
+  const grid = { nrows: extent.m, ncols: extent.n, xmin: extent.xmin, ymax: extent.ymax, cellsize: extent.pixw };
+  const empty = '{"type":"FeatureCollection","features":[]}';
+  const vectorFeatures = (layer: ResistanceVectorLayer) => prepareVectorFeatures(geojsonLayers[layer] || empty, layer);
 
   onProgress?.(0.20, 'Rasterizing road features...');
-
-  const roadBinary = (await rasterizeGeojson(
-    zeroRaster, extent.m, extent.n,
-    geojsonLayers['roads'] ?? emptyGeojson,
-    JSON.stringify({ roads: { resistance: 1.0, width: 0.0 } }),
-    extent.xmin, extent.ymax, extent.pixw,
-  )).resistanceMap;
+  const roadBinary = await rasterizeGeojson(vectorFeatures('roads'), grid);
 
   onProgress?.(0.30, 'Rasterizing river features...');
-
-  const riverBinary = (await rasterizeGeojson(
-    zeroRaster, extent.m, extent.n,
-    geojsonLayers['rivers'] ?? emptyGeojson,
-    JSON.stringify({ rivers: { resistance: 1.0, width: 0.0 } }),
-    extent.xmin, extent.ymax, extent.pixw,
-  )).resistanceMap;
+  const riverBinary = await rasterizeGeojson(vectorFeatures('rivers'), grid);
 
   onProgress?.(0.40, 'Rasterizing building features...');
-
-  const buildingMask = (await rasterizeGeojson(
-    zeroRaster, extent.m, extent.n,
-    geojsonLayers['buildings'] ?? emptyGeojson,
-    JSON.stringify({ buildings: { resistance: 1.0, width: 0.0 } }),
-    extent.xmin, extent.ymax, extent.pixw,
-  )).resistanceMap;
+  const buildingMask = await rasterizeBuildings(vectorFeatures('buildings'), grid, rasters.dtm, rasters.dsm);
 
   onProgress?.(0.50, 'Rasterizing generic resistance...');
-
-  const genericRes = (await rasterizeGeojson(
-    zeroRaster, extent.m, extent.n,
-    geojsonLayers['generic_resistance'] ?? emptyGeojson,
-    JSON.stringify({ generic_resistance: { resistance: 100.0, width: 0.0 } }),
-    extent.xmin, extent.ymax, extent.pixw,
-  )).resistanceMap;
+  const genericRes = await rasterizeGeojson(vectorFeatures('generic_resistance'), grid);
 
   onProgress?.(0.55, 'Extracting lamp coordinates...');
 

@@ -1,4 +1,4 @@
-import { roostFinderComputeAsync } from '../../wasm-connectivity/lib/wasm.js';
+import { roostFinderComputeAsync } from 'mini-connectivity';
 
 export interface RoostFinderWasmParams {
   gridSize: number;
@@ -17,7 +17,7 @@ export interface RoostFinderWasmResult {
   x: number;
   y: number;
   loss: number;
-  /** Loss surface as base64 little-endian f32, row-major, row 0 = north. */
+  /** Loss surface as base64 little-endian f32, row-major, row 0 = south. */
   surface_base64: string;
   grid_size: number;
   /** Search-grid extents in BNG: [xmin, ymin, xmax, ymax]. */

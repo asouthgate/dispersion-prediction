@@ -1,12 +1,16 @@
 import os
 import logging
 import configparser
+from pathlib import Path
 
 _cors_env = os.environ.get("CORS_ORIGINS", "")
 CORS_ORIGINS = [origin.strip() for origin in _cors_env.split(",") if origin.strip()]
 
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
 PIPELINE_WORK_DIR = os.environ.get("PIPELINE_WORK_DIR", "/tmp/circuitscape")
+LANDSCAPE_MODEL_TEMPLATE_PATH = (
+    Path(__file__).resolve().parent.parent / "frontend/src/models/horseshoeBat/horseshoe-bat-model.json"
+)
 PMTILES_DIR = os.environ.get("PMTILES_DIR", "/data/pmtiles")
 
 PIPELINE_TIMEOUT = int(os.environ.get("PIPELINE_TIMEOUT", "1800"))

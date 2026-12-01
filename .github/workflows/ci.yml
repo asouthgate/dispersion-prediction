@@ -80,10 +80,10 @@ jobs:
         with:
           node-version: '22'
       - name: Build WASM
-        working-directory: frontend/wasm-connectivity
+        working-directory: frontend/mini-connectivity
         run: |
           curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-          rustup target add wasm32-unknown-unknown
+          rustup toolchain install nightly-2025-11-15 --profile minimal --component rust-src --target wasm32-unknown-unknown
           make build
       - name: Build engine
         working-directory: frontend/gsbio-engine
