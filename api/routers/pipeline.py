@@ -98,17 +98,19 @@ async def _check_token_job_free(redis, token: str) -> None:
 async def _check_inflight_capacity(redis) -> None:
     """Global backpressure: cap total in-flight jobs (running + queued).
 
-    Raises 429 once MAX_INFLIGHT_JOBS jobs are in flight. Members whose
-    tasks reached a terminal state are pruned lazily at that point, so a
-    leak in the per-task cleanup can never wedge the cap permanently.
+    Raises 429 once MAX_INFLIGHT_JOBS jobs are in flight. Prune terminal
+    tasks and pending entries whose submission record has expired.
     """
     try:
         inflight = await redis.scard("jobs:inflight")
         if inflight is not None and inflight >= MAX_INFLIGHT_JOBS:
             members = await redis.smembers("jobs:inflight")
-            for m in members:
-                if AsyncResult(m, app=celery_app).state in ("SUCCESS", "FAILURE", "REVOKED"):
-                    await redis.srem("jobs:inflight", m)
+            for job_id in members:
+                state = AsyncResult(job_id, app=celery_app).state
+                if state in ("SUCCESS", "FAILURE", "REVOKED") or (
+                    state == "PENDING" and not await redis.exists(f"job:token:{job_id}")
+                ):
+                    await redis.srem("jobs:inflight", job_id)
             inflight = await redis.scard("jobs:inflight")
         if inflight is not None and inflight >= MAX_INFLIGHT_JOBS:
             raise HTTPException(
@@ -130,25 +132,6 @@ async def _register_job(redis, task_id: str, token: str) -> None:
         await redis.sadd("jobs:inflight", task_id)
     except Exception as e:
         logger.error("Failed to write job keys to Redis: %s", e)
-
-
-async def _unregister_failed_submission(redis, task_id: str, token: str) -> None:
-    # Only clear the token lock if it still belongs to this submission.
-    try:
-        await redis.eval(
-            """
-            if redis.call('GET', KEYS[1]) == ARGV[1] then
-                redis.call('DEL', KEYS[1])
-            end
-            redis.call('DEL', KEYS[2], KEYS[3])
-            redis.call('SREM', KEYS[4], ARGV[1])
-            """,
-            4,
-            f"job:by_token:{token}", f"job:owner:{task_id}", f"job:token:{task_id}",
-            "jobs:inflight", task_id,
-        )
-    except Exception:
-        logger.exception("Failed to clear Redis records for unqueued job %s", task_id)
 
 
 async def _start_pipeline(stage: str, req: PipelineRequest, token: str) -> PipelineStartResponse:
@@ -177,6 +160,10 @@ async def _start_pipeline(stage: str, req: PipelineRequest, token: str) -> Pipel
                 detail=f"Total resistance raster dimensions must be between 1 and {MAX_PIXEL_DIMENSION} pixels.",
             )
 
+    publish = getattr(run_pipeline_task, "apply_async", None)
+    if not callable(publish):
+        raise RuntimeError("The pipeline Celery task is not registered.")
+
     redis = get_redis()
     await _check_token_job_free(redis, token)
     await _check_inflight_capacity(redis)
@@ -188,12 +175,14 @@ async def _start_pipeline(stage: str, req: PipelineRequest, token: str) -> Pipel
     await _register_job(redis, task_id, token)
 
     try:
-        run_pipeline_task.apply_async(
+        publish(
             args=(stage, work_dir, roost, features, params, total_resistance),
             task_id=task_id,
         )
     except Exception:
-        await _unregister_failed_submission(redis, task_id, token)
+        # A publish error can occur after the broker accepts the job. Keep
+        # its lock until the worker finishes or the submission record expires.
+        logger.exception("Could not confirm publication of pipeline job %s", task_id)
         raise
 
     emit_pipeline_submit(
