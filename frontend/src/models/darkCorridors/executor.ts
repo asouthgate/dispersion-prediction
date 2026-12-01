@@ -226,7 +226,7 @@ export function createDarkCorridorsExecutor(): Executor {
 
       const extent = jobResult.raster_extent;
 
-      // The shared model requires positive distance ranges. Darkness only uses lampRes.
+      // One-cell buffers are arbitrary positive placeholders. Darkness only uses lampRes.
       const rastParams: ResistanceParams = {
         road_buffer: extent.pixw,
         road_resmax: 1,
