@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { solveCurrentAsync } from 'miniConnectivity';
+import { solveCurrentAsync } from 'mini-connectivity';
 import { solveConnectivity } from './connectivityCompute';
 
-vi.mock('miniConnectivity', () => ({ solveCurrentAsync: vi.fn() }));
+vi.mock('mini-connectivity', () => ({ solveCurrentAsync: vi.fn() }));
 
 it('excludes sources and grounds on missing resistance without changing caller buffers', async () => {
   vi.mocked(solveCurrentAsync).mockResolvedValue({

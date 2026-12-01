@@ -140,6 +140,7 @@ def query_vector_geojson(conn, table, layer_name, xmin, ymin, xmax, ymax):
                 """
             ).format(pgsql.Identifier(table)),
             (json.dumps(
+                # 1 marks the footprint. Building height comes from DSM minus DTM.
                 {"layer": layer_name, "value": 1, "useSurfaceHeight": True}
                 if layer_name == "buildings" else {"layer": layer_name}
             ), xmin, ymin, xmax, ymax),

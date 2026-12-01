@@ -1,4 +1,4 @@
-import { solveCurrentAsync } from 'miniConnectivity';
+import { solveCurrentAsync } from 'mini-connectivity';
 
 export interface ConnectivitySolveResult {
   voltages: Float32Array;

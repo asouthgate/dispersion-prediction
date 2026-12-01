@@ -25,7 +25,7 @@ from rasterio.transform import from_bounds
 import numpy as np
 
 
-from config import PIPELINE_TIMEOUT, AUTH_REDIS_URL
+from config import PIPELINE_TIMEOUT, AUTH_REDIS_URL, LANDSCAPE_MODEL_TEMPLATE_PATH
 from services.analytics import emit_pipeline_complete
 from services.circuitscape import julia_command, asc_to_geotiff
 from services.pipeline_io import write_input_files as wif, collect_results, collect_raster_info, wgs84_to_bng
@@ -226,8 +226,7 @@ def _sanitize_error(message: str) -> str:
 
 
 def _write_landscape_model(work_dir: str, params: dict[str, int | float]) -> Path:
-    template_path = Path(__file__).resolve().parent.parent / "frontend/src/models/horseshoeBat/horseshoe-bat-model.json"
-    template = json.loads(template_path.read_text())
+    template = json.loads(LANDSCAPE_MODEL_TEMPLATE_PATH.read_text())
     rank_max = params.get("landscape_rankmax", 8)
     resistance_max = params.get("landscape_resmax", 100)
     model = {
@@ -277,9 +276,9 @@ def _build_pipeline_cmd(
     if stage != "resistance":
         raise ValueError(f"Unknown stage: {stage}")
 
-    binary_path = _shutil.which("lmc")
+    binary_path = _shutil.which("mini-connectivity")
     if not binary_path:
-        raise RuntimeError("Binary not found: lmc")
+        raise RuntimeError("Binary not found: mini-connectivity")
     logger.info("Fetching DB data for landscape resistance...")
     fetch_landscape_inputs(work_dir)
     model_path = _write_landscape_model(work_dir, params)
@@ -376,7 +375,7 @@ def _run_subprocess(
         return "".join(stdout_lines), "".join(stderr_lines), proc.returncode
     except FileNotFoundError:
         raise RuntimeError(
-            "Pipeline binary not found: lmc. "
+            "Pipeline binary not found: mini-connectivity. "
             "The resistance pipeline requires the Rust binary."
         )
     except subprocess.TimeoutExpired:

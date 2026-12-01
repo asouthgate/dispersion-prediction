@@ -3,7 +3,7 @@ import {
   runResistancePipelineBrowserAsync,
   type RasterGrid,
   type VectorFeatureCollection,
-} from 'miniConnectivity';
+} from 'mini-connectivity';
 import template from '../models/horseshoeBat/horseshoe-bat-model.json';
 
 export interface ResistanceParams {

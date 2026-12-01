@@ -1,4 +1,4 @@
-import { roostFinderComputeAsync } from 'miniConnectivity';
+import { roostFinderComputeAsync } from 'mini-connectivity';
 
 export interface RoostFinderWasmParams {
   gridSize: number;

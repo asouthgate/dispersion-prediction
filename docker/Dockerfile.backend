@@ -46,15 +46,15 @@ COPY docker/batapp/bats.cfg.template /opt/bats.cfg.template
 
 COPY test/ /app/test/
 
-WORKDIR /app/frontend/miniConnectivity
-COPY frontend/miniConnectivity/Cargo.toml frontend/miniConnectivity/Cargo.lock ./
+WORKDIR /app/frontend/mini-connectivity
+COPY frontend/mini-connectivity/Cargo.toml frontend/mini-connectivity/Cargo.lock ./
 RUN mkdir -p src && printf '' > src/lib.rs
 RUN --mount=type=cache,target=/root/.cargo/registry cargo fetch
-COPY frontend/miniConnectivity/src/ ./src/
+COPY frontend/mini-connectivity/src/ ./src/
 RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/app/frontend/miniConnectivity/target \
-    cargo build --release --features bin --bin lmc \
-    && cp target/release/lmc /usr/local/bin/
+    --mount=type=cache,target=/app/frontend/mini-connectivity/target \
+    cargo build --release --features bin --bin mini-connectivity \
+    && cp target/release/mini-connectivity /usr/local/bin/
 COPY frontend/src/models/horseshoeBat/horseshoe-bat-model.json /app/frontend/src/models/horseshoeBat/
 WORKDIR /app
 

@@ -4,7 +4,7 @@ import { plotRaster, encodeGeoTiff, type RasterPlotSpec } from '@gsbio/engine';
 import { runPipelineBrowser, rasterizeGeojson, type ResistanceParams, type ResistanceResult } from '../../wasm/resistanceCompute';
 import { fetchRaster } from '../../wasm/geotiffFetch';
 import { fetchWithAuth } from '../../auth';
-import type { RasterGrid, VectorFeatureCollection } from 'miniConnectivity';
+import type { RasterGrid, VectorFeatureCollection } from 'mini-connectivity';
 
 export type LogFn = (level: 'info' | 'warning' | 'error', message: string) => void;
 export type ProgressFn = (fraction: number, label: string) => void;
