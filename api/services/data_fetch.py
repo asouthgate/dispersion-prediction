@@ -1,7 +1,7 @@
 """Fetch rasters and vectors from PostGIS for the resistance pipeline.
 
 Writes GeoTIFFs (rasters) and GeoJSON files (vectors) into the work directory
-for the wasm-connectivity resistance-pipeline binary to consume.
+for the miniConnectivity resistance pipeline to consume.
 """
 
 import json
@@ -132,14 +132,17 @@ def query_vector_geojson(conn, table, layer_name, xmin, ymin, xmax, ymax):
                     'features', COALESCE(jsonb_agg(jsonb_build_object(
                         'type', 'Feature',
                         'geometry', ST_AsGeoJSON(geom)::jsonb,
-                        'properties', jsonb_build_object('layer', %s)
+                        'properties', %s::jsonb
                     )), '[]'::jsonb)
                 )
                 FROM {}
                 WHERE ST_Intersects(geom, ST_MakeEnvelope(%s, %s, %s, %s, 27700))
                 """
             ).format(pgsql.Identifier(table)),
-            (layer_name, xmin, ymin, xmax, ymax),
+            (json.dumps(
+                {"layer": layer_name, "value": 1, "useSurfaceHeight": True}
+                if layer_name == "buildings" else {"layer": layer_name}
+            ), xmin, ymin, xmax, ymax),
         )
         row = cur.fetchone()
         if row is None or row[0] is None:

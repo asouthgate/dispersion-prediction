@@ -19,7 +19,7 @@ import { plotRaster, encodeGeoTiff } from '@gsbio/engine';
 import { runRemoteJob } from '@gsbio/engine/remote';
 import { fetchRaster } from '../../wasm/geotiffFetch';
 import { buildResistanceResultLayers } from './resistancePipeline';
-import { JET_COLORS } from '../../../wasm-connectivity/example/src/render.js';
+import { JET_COLORS } from '../../utils/jetColors';
 import { createHorseshoeBatExecutor } from './executor';
 
 const extent = { m: 2, n: 2, pixw: 1, xmin: 300000, ymin: 60000, xmax: 300002, ymax: 60002 };

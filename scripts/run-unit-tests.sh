@@ -44,7 +44,7 @@ fi
 cd "$REPO_ROOT"
 echo ""
 echo "=== Wasm-connectivity Rust tests ==="
-if cargo test --lib --manifest-path frontend/wasm-connectivity/Cargo.toml; then
+if cargo test --lib --manifest-path frontend/miniConnectivity/Cargo.toml; then
     PASS=$((PASS + 1))
 else
     FAIL=$((FAIL + 1))

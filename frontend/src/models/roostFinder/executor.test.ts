@@ -6,7 +6,7 @@ vi.mock('@gsbio/engine', async importOriginal => ({
 }));
 vi.mock('../../wasm/roostCompute', () => ({ computeRoostFinder: vi.fn(), base64ToFloat32: vi.fn() }));
 
-import { plotRaster } from '@gsbio/engine';
+import { encodeGeoTiff, plotRaster } from '@gsbio/engine';
 import { computeRoostFinder, base64ToFloat32 } from '../../wasm/roostCompute';
 import { bngToWgs84LngLat } from '../../utils/projections';
 import { createRoostFinderExecutor } from './executor';
@@ -26,11 +26,16 @@ it('returns a contour image without baked points plus an independent vector laye
   const result = await createRoostFinderExecutor().submit(ctx, new AbortController().signal);
   expect(result.layers).toHaveLength(2);
   expect(plotRaster).toHaveBeenCalledTimes(2);
-  for (const [, spec] of vi.mocked(plotRaster).mock.calls) {
+  const northFirst = new Float32Array([3, 4, 1, 2]);
+  for (const [grid, spec] of vi.mocked(plotRaster).mock.calls) {
+    expect(grid.data).toEqual(northFirst);
     expect(spec.annotations).toBeUndefined();
     expect(spec.contours?.levels).toEqual([0.1, 0.2, 0.3, 0.4]);
   }
   const [surface, points] = result.layers;
+  expect(surface.raw?.bytes).toEqual(new Uint8Array(
+    encodeGeoTiff({ data: northFirst, width: 2, height: 2 }, { bounds }),
+  ));
   expect(surface.envelope).toMatchObject({ kind: 'image', url: 'contours' });
   expect(surface.envelopeMasked).toMatchObject({ kind: 'image', url: 'masked-contours' });
   expect(points.overlay).toBe(true);

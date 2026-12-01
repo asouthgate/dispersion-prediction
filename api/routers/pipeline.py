@@ -132,6 +132,25 @@ async def _register_job(redis, task_id: str, token: str) -> None:
         logger.error("Failed to write job keys to Redis: %s", e)
 
 
+async def _unregister_failed_submission(redis, task_id: str, token: str) -> None:
+    # Only clear the token lock if it still belongs to this submission.
+    try:
+        await redis.eval(
+            """
+            if redis.call('GET', KEYS[1]) == ARGV[1] then
+                redis.call('DEL', KEYS[1])
+            end
+            redis.call('DEL', KEYS[2], KEYS[3])
+            redis.call('SREM', KEYS[4], ARGV[1])
+            """,
+            4,
+            f"job:by_token:{token}", f"job:owner:{task_id}", f"job:token:{task_id}",
+            "jobs:inflight", task_id,
+        )
+    except Exception:
+        logger.exception("Failed to clear Redis records for unqueued job %s", task_id)
+
+
 async def _start_pipeline(stage: str, req: PipelineRequest, token: str) -> PipelineStartResponse:
     roost = req.roost.model_dump() if req.roost else None
     features = [f.model_dump() for f in req.features]
@@ -168,10 +187,14 @@ async def _start_pipeline(stage: str, req: PipelineRequest, token: str) -> Pipel
 
     await _register_job(redis, task_id, token)
 
-    run_pipeline_task.apply_async(
-        args=(stage, work_dir, roost, features, params, total_resistance),
-        task_id=task_id,
-    )
+    try:
+        run_pipeline_task.apply_async(
+            args=(stage, work_dir, roost, features, params, total_resistance),
+            task_id=task_id,
+        )
+    except Exception:
+        await _unregister_failed_submission(redis, task_id, token)
+        raise
 
     emit_pipeline_submit(
         stage=stage,

@@ -17,7 +17,7 @@ import { plotRaster, encodeGeoTiff } from '@gsbio/engine';
 import { runRemoteJob } from '@gsbio/engine/remote';
 import { ingestResistanceData, computeResistancePipeline } from '../horseshoeBat/resistancePipeline';
 import { solveConnectivity } from '../../wasm/connectivityCompute';
-import { JET_COLORS } from '../../../wasm-connectivity/example/src/render.js';
+import { JET_COLORS } from '../../utils/jetColors';
 import { createHorseshoeBatExecutor } from '../horseshoeBat/executor';
 import { horseshoeBatModel } from '../horseshoeBat/model';
 
@@ -70,6 +70,9 @@ it('keeps dark cells conductive, solves only lighting resistance, and maps both 
   expect([...ground]).toEqual([0, 0, 0, 1]);
   expect([...lampRes]).toEqual([0, NaN, 5, 10]);
   expect(vi.mocked(ingestResistanceData).mock.calls[0][0].features).toEqual([...lamps, ...buildings]);
+  expect(vi.mocked(ingestResistanceData).mock.calls[0][0].params).toMatchObject({
+    road_buffer: extent.pixw, river_buffer: extent.pixw, linear_buffer: extent.pixw,
+  });
   expect(vi.mocked(runRemoteJob).mock.calls[0][1]).toMatchObject({ params, features: [] });
   expect(plotRaster).toHaveBeenCalledTimes(4);
   for (const [grid, spec] of vi.mocked(plotRaster).mock.calls) {

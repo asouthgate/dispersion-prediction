@@ -17,7 +17,7 @@ import { LIGHTMAP_CATEGORY, type LightMapData } from './lightMap';
 import type { ResistanceParams } from '../../wasm/resistanceCompute';
 import { createDarkCorridorsExecutor } from '../darkCorridors/executor';
 import { currentQuantiles } from '../../wasm/currentQuantiles';
-import { JET_COLORS } from '../../../wasm-connectivity/example/src/render.js';
+import { JET_COLORS } from '../../utils/jetColors';
 
 const LAMP_CATEGORIES = new Set(['Lights', 'LightSequence']);
 

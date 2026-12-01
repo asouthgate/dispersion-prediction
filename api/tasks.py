@@ -12,6 +12,7 @@ import shutil as _shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import redis as _sync_redis
@@ -224,83 +225,40 @@ def _sanitize_error(message: str) -> str:
     return "An internal error occurred. Please try again or contact support."
 
 
-def _apply_georeferencing(work_dir: str) -> None:
-    """Apply georeferencing from grid_info.json to TIFFs that lack it.
-
-    The Rust binary writes GeoTIFFs via the raw `tiff` crate which does not
-    embed geo-keys.  We read grid_info.json (written by data_fetch.py) and
-    rewrite every .tif in work_dir that has a default (0,0)-origin transform
-    with the correct georeferencing.
-    """
-
-    gi_path = os.path.join(work_dir, "grid_info.json")
-    if not os.path.exists(gi_path):
-        logger.debug("No grid_info.json in %s — skipping georeferencing fix", work_dir)
-        return
-
-
-    with open(gi_path) as f:
-        gi = json.load(f)
-
-
-    ref_transform = from_bounds(
-        gi["xmin"],
-        gi["ymax"] - gi["nrows"] * gi["pixw"],
-        gi["xmin"] + gi["ncols"] * gi["pixw"],
-        gi["ymax"],
-        gi["ncols"],
-        gi["nrows"],
-    )
-
-    fixed = 0
-    for fname in sorted(os.listdir(work_dir)):
-        if not fname.endswith(".tif"):
-            continue
-        path = os.path.join(work_dir, fname)
-        try:
-            with rasterio.open(path) as src:
-                if src.transform.c != 0.0 or src.transform.f != 0.0:
-                    continue
-                data = src.read(1)
-                dtype = src.dtypes[0]
-        except Exception:
-            continue
-
-        tmp_path = path + ".geofix"
-        try:
-            with rasterio.open(
-                tmp_path,
-                "w",
-                driver="GTiff",
-                height=gi["nrows"],
-                width=gi["ncols"],
-                count=1,
-                dtype=dtype,
-                crs="EPSG:27700",
-                transform=ref_transform,
-                nodata=None,
-            ) as dst:
-                dst.write(data, 1)
-            os.replace(tmp_path, path)
-            fixed += 1
-        except Exception:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
-
-    if fixed:
-        logger.info(
-            "Applied georeferencing to %d GeoTIFF(s) in %s (grid %dx%d, xmin=%.2f, ymax=%.2f, pixw=%.2f)",
-            fixed,
-            work_dir,
-            gi["nrows"],
-            gi["ncols"],
-            gi["xmin"],
-            gi["ymax"],
-            gi["pixw"],
-        )
+def _write_landscape_model(work_dir: str, params: dict[str, int | float]) -> Path:
+    template_path = Path(__file__).resolve().parent.parent / "frontend/src/models/horseshoeBat/horseshoe-bat-model.json"
+    template = json.loads(template_path.read_text())
+    rank_max = params.get("landscape_rankmax", 8)
+    resistance_max = params.get("landscape_resmax", 100)
+    model = {
+        "name": "landscape",
+        "inputs": {
+            "landcover": template["inputs"]["landcover"],
+            "buildings": {"type": "vector_mask"},
+        },
+        "nodes": {
+            "landscape_conductance": {
+                "input": "inputs.landcover",
+                "operations": template["nodes"]["landscape_res"]["operations"][:2],
+            },
+            "landscape_res": {
+                "input": "nodes.landscape_conductance",
+                "operations": [
+                    {"op": "override", "inputs": {"where": "inputs.buildings"},
+                     "parameters": {"value": rank_max, "interval": "(0,inf)"}},
+                    {"op": "power_response", "parameters": {
+                        "input_range": [0, rank_max], "base_range": [0, 1],
+                        "exponent": params.get("landscape_xmax", 5), "scale": resistance_max,
+                        "offset": 0, "above": resistance_max,
+                    }},
+                ],
+            },
+        },
+        "output": "nodes.landscape_res",
+    }
+    path = Path(work_dir) / "landscape-model.json"
+    path.write_text(json.dumps(model))
+    return path
 
 
 def _build_pipeline_cmd(
@@ -319,12 +277,18 @@ def _build_pipeline_cmd(
     if stage != "resistance":
         raise ValueError(f"Unknown stage: {stage}")
 
-    binary_path = _shutil.which("resistance-pipeline")
+    binary_path = _shutil.which("lmc")
     if not binary_path:
-        raise RuntimeError("Binary not found: resistance-pipeline")
+        raise RuntimeError("Binary not found: lmc")
     logger.info("Fetching DB data for landscape resistance...")
     fetch_landscape_inputs(work_dir)
-    cmd = [binary_path, work_dir, "--stage", "landscape"]
+    model_path = _write_landscape_model(work_dir, params)
+    cmd = [
+        binary_path, "resistance", "--model", str(model_path),
+        "--landcover", os.path.join(work_dir, "lcm.tif"),
+        "--buildings", os.path.join(work_dir, "buildings.geojson"),
+        "--all-layers", "--output-dir", work_dir,
+    ]
     cwd = work_dir
     env = os.environ.copy()
 
@@ -412,7 +376,7 @@ def _run_subprocess(
         return "".join(stdout_lines), "".join(stderr_lines), proc.returncode
     except FileNotFoundError:
         raise RuntimeError(
-            "Pipeline binary not found: resistance-pipeline. "
+            "Pipeline binary not found: lmc. "
             "The resistance pipeline requires the Rust binary."
         )
     except subprocess.TimeoutExpired:
@@ -514,7 +478,15 @@ def _run_resistance_pipeline(
         if os.path.exists(lcm_path):
             os.unlink(lcm_path)
             logger.info("Removed lcm.tif — LCM stays server-side")
-        _apply_georeferencing(work_dir)
+        generated = Path(work_dir) / "total_resistance.tif"
+        landscape = Path(work_dir) / "landscape_res.tif"
+        generated.replace(landscape)
+        if roost:
+            with rasterio.open(landscape) as raster:
+                _write_circuitscape_rasters(
+                    work_dir, raster.read(1), roost, int(params.get("n_circles", 5)),
+                    raster.bounds.left, raster.bounds.top, raster.transform.a,
+                )
 
     result_layers = _build_result_layers(work_dir, task.request.id)
 
@@ -546,9 +518,6 @@ def _source_circles_raster(
 ) -> np.ndarray:
     """Build the Circuitscape source raster as concentric rings.
 
-    Mirrors ``create_circles_raster`` in
-    ``frontend/wasm-connectivity/src/bin/resistance_pipeline.rs`` so the
-    server-written source.asc matches the fallback (Rust) path exactly.
     Rings are spaced evenly from ``radius_meters / n_circles`` out to
     ``radius_meters``; ring cells carry a 1 marker (1 Amp sources). The roost
     centre itself is carried by ground.asc.
@@ -573,41 +542,12 @@ def _source_circles_raster(
 _CS_NODATA = -9999.0
 
 
-def _write_total_resistance_raster(work_dir: str, total_res: dict[str, Any], roost: dict[str, Any], n_circles: int) -> None:
-    """Decode browser-computed total resistance and write as GeoTIFF + ASC files.
-
-    Also writes the Circuitscape source and ground rasters so the server does
-    not fall back to server-side resistance. Current is injected at the
-    concentric rings (sources) and flows inward to the roost (ground):
-      - source.asc: ring cells carry a 1 Amp source, all other cells NODATA.
-      - ground.asc: the roost cell is tied to ground (1), all other cells NODATA.
-    """
-
-    extent = total_res["extent"]
-    m = extent["m"]
-    n = extent["n"]
-    pixw = extent["pixw"]
-    xmin = extent["xmin"]
-    ymin = extent["ymin"]
-    xmax = extent["xmax"]
-    ymax = extent["ymax"]
-    raw = base64.b64decode(total_res["data_base64"])
-    expected = m * n * 4
-    if len(raw) != expected:
-        raise ValueError(
-            f"Total resistance data size mismatch: expected {expected} bytes, got {len(raw)}"
-        )
-    arr = np.frombuffer(raw, dtype="<f4").reshape((m, n))
-
-    tif_path = os.path.join(work_dir, "total_res.tif")
-    transform = from_bounds(xmin, ymin, xmax, ymax, n, m)
-    with rasterio.open(
-        tif_path, "w", driver="GTiff", height=m, width=n, count=1,
-        dtype="float32", crs="EPSG:27700", transform=transform,
-        compress="deflate",
-    ) as dst:
-        dst.write_band(1, arr)
-
+def _write_circuitscape_rasters(
+    work_dir: str, arr: np.ndarray, roost: dict[str, Any], n_circles: int,
+    xmin: float, ymax: float, pixw: float,
+) -> None:
+    m, n = arr.shape
+    ymin = ymax - m * pixw
     circuitscape_dir = os.path.join(work_dir, "circuitscape")
     os.makedirs(circuitscape_dir, exist_ok=True)
 
@@ -622,7 +562,7 @@ def _write_total_resistance_raster(work_dir: str, total_res: dict[str, Any], roo
         asc_arr = np.where(np.isnan(arr), -9999.0, arr)
         np.savetxt(f, asc_arr, fmt="%.6f", delimiter=" ")
 
-    logger.info("Wrote browser-computed total resistance (%dx%d) to %s", m, n, asc_path)
+    logger.info("Wrote Circuitscape resistance (%dx%d) to %s", m, n, asc_path)
 
     roost_e, roost_n = wgs84_to_bng(roost["lng"], roost["lat"])
     radius = float(roost["radius_meters"])
@@ -663,6 +603,44 @@ def _write_total_resistance_raster(work_dir: str, total_res: dict[str, Any], roo
         np.savetxt(f, ground, fmt="%.0f", delimiter=" ")
 
     logger.info("Wrote source.asc (radius=%.0fm, n_circles=%d) and ground.asc (roost at %d,%d)", radius, n_circles, roost_col, roost_row)
+
+def _write_total_resistance_raster(work_dir: str, total_res: dict[str, Any], roost: dict[str, Any], n_circles: int) -> None:
+    """Decode browser-computed total resistance and write as GeoTIFF + ASC files.
+
+    Also writes the Circuitscape source and ground rasters so the server does
+    not fall back to server-side resistance. Current is injected at the
+    concentric rings (sources) and flows inward to the roost (ground):
+      - source.asc: ring cells carry a 1 Amp source, all other cells NODATA.
+      - ground.asc: the roost cell is tied to ground (1), all other cells NODATA.
+    """
+
+    extent = total_res["extent"]
+    m = extent["m"]
+    n = extent["n"]
+    pixw = extent["pixw"]
+    xmin = extent["xmin"]
+    ymin = extent["ymin"]
+    xmax = extent["xmax"]
+    ymax = extent["ymax"]
+    raw = base64.b64decode(total_res["data_base64"])
+    expected = m * n * 4
+    if len(raw) != expected:
+        raise ValueError(
+            f"Total resistance data size mismatch: expected {expected} bytes, got {len(raw)}"
+        )
+    arr = np.frombuffer(raw, dtype="<f4").reshape((m, n))
+
+    tif_path = os.path.join(work_dir, "total_res.tif")
+    transform = from_bounds(xmin, ymin, xmax, ymax, n, m)
+    with rasterio.open(
+        tif_path, "w", driver="GTiff", height=m, width=n, count=1,
+        dtype="float32", crs="EPSG:27700", transform=transform,
+        compress="deflate",
+    ) as dst:
+        dst.write_band(1, arr)
+
+    _write_circuitscape_rasters(work_dir, arr, roost, n_circles, xmin, ymax, pixw)
+
 
 @shared_task(bind=True, name="tasks.run_pipeline")
 def run_pipeline_task(

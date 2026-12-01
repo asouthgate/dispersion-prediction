@@ -20,7 +20,7 @@ import { wgs84ToBng } from '../../utils/projections';
 import { solveConnectivity, type ConnectivitySolveResult } from '../../wasm/connectivityCompute';
 import { darkCorridorsModel } from './model';
 import { currentQuantiles } from '../../wasm/currentQuantiles';
-import { JET_COLORS } from '../../../wasm-connectivity/example/src/render.js';
+import { JET_COLORS } from '../../utils/jetColors';
 
 const LAMP_CATEGORIES = new Set(['Lights', 'LightSequence']);
 
@@ -226,17 +226,18 @@ export function createDarkCorridorsExecutor(): Executor {
 
       const extent = jobResult.raster_extent;
 
+      // The shared model requires positive distance ranges. Darkness only uses lampRes.
       const rastParams: ResistanceParams = {
-        road_buffer: 0,
+        road_buffer: extent.pixw,
         road_resmax: 1,
         road_xmax: 1,
-        river_buffer: 0,
+        river_buffer: extent.pixw,
         river_resmax: 1,
         river_xmax: 1,
         landscape_rankmax: 1,
         landscape_resmax: 1,
         landscape_xmax: 1,
-        linear_buffer: 0,
+        linear_buffer: extent.pixw,
         linear_rankmax: 1,
         linear_resmax: 1,
         linear_xmax: 1,

@@ -46,17 +46,21 @@ COPY docker/batapp/bats.cfg.template /opt/bats.cfg.template
 
 COPY test/ /app/test/
 
-WORKDIR /app/frontend/wasm-connectivity
-COPY frontend/wasm-connectivity/Cargo.toml frontend/wasm-connectivity/Cargo.lock ./
+WORKDIR /app/frontend/miniConnectivity
+COPY frontend/miniConnectivity/Cargo.toml frontend/miniConnectivity/Cargo.lock ./
 RUN mkdir -p src && printf '' > src/lib.rs
 RUN --mount=type=cache,target=/root/.cargo/registry cargo fetch
-COPY frontend/wasm-connectivity/src/ ./src/
+COPY frontend/miniConnectivity/src/ ./src/
 RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/app/frontend/wasm-connectivity/target \
-    cargo build --release --features bin --bin resistance-pipeline \
-    && cp target/release/resistance-pipeline /usr/local/bin/
+    --mount=type=cache,target=/app/frontend/miniConnectivity/target \
+    cargo build --release --features bin --bin lmc \
+    && cp target/release/lmc /usr/local/bin/
+COPY frontend/src/models/horseshoeBat/horseshoe-bat-model.json /app/frontend/src/models/horseshoeBat/
 WORKDIR /app
 
+
+RUN pip3 install --no-cache-dir tzdata \
+    && python3 -c 'from zoneinfo import ZoneInfo; ZoneInfo("UTC")'
 
 ENV PIPELINE_WORK_DIR=/tmp/circuitscape
 RUN mkdir -p "$PIPELINE_WORK_DIR"
