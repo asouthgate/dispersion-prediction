@@ -42,11 +42,11 @@ const MAP_PALETTE: MapPalette = {
   background: '#405c52',
   land: '#31524b',
   land_green: '#405c52',
-  water: '#1f2b30',
-  road_casing: '#7a735c',
-  road_fill: '#7a735c',
-  road_tunnel_fill: '#7a735c',
-  building: '#7a735c',
+  water: '#1a1e25',
+  road_casing: '#3a374d',
+  road_fill: '#3a3c50',
+  road_tunnel_fill: '#30364f',
+  building: '#30323c',
   label_main: '#ffffff',
   label_minor: '#ffffff',
   label_halo: '#ffffff',
@@ -59,7 +59,7 @@ const iconStyle = { width: 18, height: 18 };
 
 type ToolDef = { mode: DrawMode; label: string; icon: React.ReactNode; color: string; category?: string; options?: Record<string, unknown>; fillOpacity?: number };
 
-const ROOST_COLOR = '#b6dbd8';
+const ROOST_COLOR = '#d7942e';
 
 const TOOLS: ToolDef[] = [
   { mode: 'select', label: 'Select', icon: <Move style={iconStyle} />, color: '#888' },
@@ -67,7 +67,7 @@ const TOOLS: ToolDef[] = [
   { mode: 'polygon', label: 'Building', icon: <Building04 style={iconStyle} />, color: '#a0522d' },
   { mode: 'linestring', label: 'Road', icon: <CarAuto style={iconStyle} />, color: '#888888' },
   { mode: 'linestring', label: 'River', icon: <WaterDrop style={iconStyle} />, color: '#3678b5' },
-  { mode: 'point', label: 'Lights', icon: <Sun style={iconStyle} />, color: '#ffbd17' },
+  { mode: 'point', label: 'Lights', icon: <Sun style={iconStyle} />, color: '#7c7768' },
   { mode: 'polygon', label: 'Zone', icon: <Triangle style={iconStyle} />, color: '#cc4444', category: 'GenericResistance' },
 ];
 
