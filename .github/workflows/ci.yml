@@ -79,12 +79,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build WASM
-        working-directory: frontend/mini-connectivity
-        run: |
-          curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-          rustup toolchain install nightly-2025-11-15 --profile minimal --component rust-src --target wasm32-unknown-unknown
-          make build
       - name: Build engine
         working-directory: frontend/gsbio-engine
         run: npm ci && npm run build
