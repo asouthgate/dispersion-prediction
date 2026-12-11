@@ -15,7 +15,7 @@
 
 :root {
   --bg-dark: #1b1b1f;
-  --bg-panel: #171010;
+  --bg-panel: #101017;
   --bg-input: #3a3a40;
   --bg-hover: #4a4a52;
   --text-primary: #e8e8ec;
@@ -226,6 +226,12 @@ input, .run-item__name, .run-item__status,
 }
 .side-panel--collapsed {
   width: var(--side-panel-collapsed);
+}
+
+.side-panel-brand {
+  align-self: center;
+  flex-shrink: 0;
+  margin-top: 12px;
 }
 
 .side-panel-top-row {

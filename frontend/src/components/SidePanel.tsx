@@ -132,6 +132,7 @@ export function SidePanel({ activeTab, onTabChange, collapsed, onToggleCollapsed
 
   return (
     <div className="side-panel">
+      <img src="/logos/roostmapper.png" alt="RoostMapper" width={193} height={96} className="side-panel-brand" />
       <div className="side-panel-top-row">
         <div className="side-panel-tabs">
           {TABS.map((t) => (
