@@ -1,46 +1,11 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: compile the Rust crate to WebAssembly. The generated
-# lib/mini-connectivity*.{js,d.ts,wasm} files are gitignored, so they must be built
-# here rather than expected from the build context.
-FROM node:22-bookworm-slim AS wasm-builder
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    build-essential \
-    pkg-config \
-    git \
-    && rm -rf /var/lib/apt/lists/*
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-ENV PATH="/root/.cargo/bin:${PATH}"
-RUN curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-RUN rustup target add wasm32-unknown-unknown
-RUN rustup toolchain install nightly-2025-11-15 --profile minimal --component rust-src --target wasm32-unknown-unknown
-
-WORKDIR /app/frontend/mini-connectivity
-
-# Warm the cargo registry cache before copying the source, so dependency
-# resolution/compilation survives source edits.
-COPY frontend/mini-connectivity/Cargo.toml frontend/mini-connectivity/Cargo.lock ./
-RUN mkdir -p src && printf '' > src/lib.rs
-RUN --mount=type=cache,target=/root/.cargo/registry cargo fetch
-
-COPY frontend/mini-connectivity/src/ ./src/
-COPY frontend/mini-connectivity/lib/ ./lib/
-COPY frontend/mini-connectivity/Makefile ./
-
-# `make build` runs wasm-pack and appends lib/patch.js (get_memory/__reset).
-RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/app/frontend/mini-connectivity/target \
-    make build
-
 FROM node:22-alpine AS builder
 WORKDIR /app/frontend
 
 # Install dependencies first (cache-friendly): manifests change far less often
 # than source, so npm ci stays cached across source edits.
 COPY frontend/gsbio-engine/package.json frontend/gsbio-engine/package-lock.json ./gsbio-engine/
-COPY frontend/mini-connectivity/lib/package.json ./mini-connectivity/lib/
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     cd gsbio-engine && npm ci
@@ -53,7 +18,6 @@ RUN cd gsbio-engine && npm run build
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src/ ./src/
 COPY frontend/public/ ./public/
-COPY --from=wasm-builder /app/frontend/mini-connectivity/lib/ ./mini-connectivity/lib/
 
 RUN npm run build
 

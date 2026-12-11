@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:wasm": "make -C mini-connectivity build",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run"
@@ -18,7 +17,7 @@
     "@turf/circle": "^7.4.0",
     "@turf/helpers": "^7.4.0",
     "geotiff": "^3.0.5",
-    "mini-connectivity": "file:./mini-connectivity/lib",
+    "mini-connectivity": "0.3.4",
     "react": "^19.3.0",
     "react-coolicons": "^3.1.0",
     "react-dom": "^19.3.0"

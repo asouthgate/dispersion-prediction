@@ -13,9 +13,9 @@ frontend/dist
 frontend/tsconfig.tsbuildinfo
 frontend/gsbio-engine/node_modules
 frontend/gsbio-engine/dist
-frontend/mini-connectivity/target
-frontend/mini-connectivity/pkg
-frontend/mini-connectivity/example/node_modules
+mini-connectivity/target
+mini-connectivity/pkg
+mini-connectivity/example/node_modules
 
 # Python
 __pycache__
